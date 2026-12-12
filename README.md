@@ -1,7 +1,8 @@
 # zerodep-audit-kit
 
 16 zero-dependency Node.js CLI tools for repo / log / data / network forensics.
-No `node_modules`, Node >= 18. Each command takes one JSON argument.
+No `node_modules`, Node >= 18. Each command takes one JSON argument, prints one JSON
+object on the last stdout line.
 
 | command | what it does |
 |---|---|
@@ -24,33 +25,71 @@ No `node_modules`, Node >= 18. Each command takes one JSON argument.
 
 ## Install
 
-No registry account needed — install straight from GitHub:
-
 ```bash
-npm i -g github:zxixi1270-cmd/zerodep-audit-kit
+npm i -g @zerodepauditkit/zerodep-audit-kit      # registry (latest = 0.1.0)
+npm i -g github:zxixi1270-cmd/zerodep-audit-kit  # this repo (HEAD)
 ```
 
-Or from a tarball built in this repo (`npm pack`):
+Both paths are verified: registry install of `0.1.0` completes in **83 ms**
+(`added 1 package`), git install of HEAD in **5–6 s**; all 16 `bin` entries land on
+`$PATH` and `node test/smoke.cjs` reports `passed:16 total:16`.
+
+> **Status / known issue.** npm `latest` is `0.1.0`, whose `code_complexity` and
+> `dep_cycle` return **empty reports on dist-only packages** (`filesScanned: 0`)
+> because `dist` was in the hard-skip table. Fixed in this repo's `0.1.1` tree
+> (`my_code_complexity.cjs`, `my_dep_cycle.cjs`): `dist` is now a *soft* skip and is
+> re-scanned when the first pass finds zero files, with `softDirFallback: true` in the
+> output so you can see it happened. Numbers below are from the fixed tree.
+
+## Measured on real published packages
+
+Environment: Linux VM, Node **v24.14.0**, tools run straight from this repo's
+`tools/`. Each package is the **real npm tarball** unpacked with `npm pack`.
+
+| package | files | `code_complexity` | `dep_cycle` | `redos_scan` | wall time |
+|---|---|---|---|---|---|
+| express@4.21.2 | 92 KB | 12 files / 155 fn / 3 over @10 / avgCC 3.52 / p95 9 / **good** | 16 internal, 66 external, **0 cycles** | 8 regexes, 0 suspects | 24–47 ms |
+| minimatch@9.0.5 | 154 KB | 24 files / 268 fn / 22 over (8.2%) / avgCC 4.38 / p95 20 / watch / *fallback* | 24 internal, 2 external, 0 cycles | 58 regexes, 0 suspects | 30–41 ms |
+| semver@7.6.3 | 68 KB | 48 files / 122 fn / 14 over (11.5%) / avgCC 4.96 / p95 16 / **poor** | 124 internal, 0 external, **1 cycle** | 13 regexes, 0 suspects | 27–33 ms |
+| lru-cache@10.2.0 | 60 KB | 4 files / 192 fn / 10 over (5.2%) / avgCC 3.36 / watch / *fallback* | 4 files, 0 edges, 0 cycles | 0 regexes, 0 suspects | 26–43 ms |
+| glob@10.3.10 | 243 KB | 29 files / 245 fn / 10 over (4.1%) / avgCC 2.93 / watch / *fallback* | 41 internal, 55 external, 0 cycles | 5 regexes, 0 suspects | 27–38 ms |
+
+`*fallback*` = the package ships only `dist/`; the tool re-scanned past its soft skip
+and still produced a full report.
+
+**The one finding, hand-checked (n=1, no false positives so far).** `dep_cycle` reports
+`comparator.js → range.js → comparator.js` in semver. It is real: `classes/comparator.js:141`
+does `require('./range')` and calls `new Range(...)` at lines 86/91, while
+`classes/range.js:219` does `require('./comparator')` and calls `new Comparator(...)` at
+line 152. Every other signal in the table (0 ReDoS suspects across 84 regex literals,
+0 cycles in the other four packages) is a *negative* result — it shows the tools stay
+quiet on healthy code, not that they would catch a planted bug.
+
+Reproduce any row (no install needed, pure Node):
 
 ```bash
-npm pack && npm i -g ./zerodep-audit-kit-0.1.1.tgz
+curl -sL "$(npm view minimatch@9.0.5 dist.tarball)" | tar xz -C /tmp && \
+node tools/my_dep_cycle.cjs '{"dir":"/tmp/package","detail":true}'
 ```
 
-Verified on Node 24: a clean global install from GitHub produces 16 executables.
-`node test/smoke.cjs` builds its own fixtures (jsonl/log/git/sqlite/local HTTP) and
-reports 16/16 passing. Called with an empty `{}`, 12 tools exit 0 and 4 fail closed with
-a structured "no input" diagnostic (exit 1 or 3) - that is intended behaviour, not a crash.
+The batch harness used for the table is `playground/zdk-bench-real.cjs`
+(`node zdk-bench-real.cjs '{"tools":"…/tools","dirs":["/tmp/package"]}'`); it prints the
+same raw fields shown above, so you can re-run it against your own tree.
 
 ## Examples
 
 ```bash
-code_complexity '{"dir":"./src","threshold":10}'
+code_complexity '{"dir":"./src","threshold":10,"detail":true}'
+dep_cycle       '{"dir":"./src","detail":true}'
 redos_scan      '{"path":"./src"}'
 jsonl_repair    '{"path":"app.jsonl","limit":3}'
 tabular_query   '{"file":"bench.jsonl","groupBy":"lang","aggs":["count"]}'
 http_probe      '{"urls":["https://example.com"],"timeout":5000}'
 sqlite_snapshot '{"db":"app.db","mode":"report"}'
 ```
+
+Every tool self-checks on each run (`"pass": true`, `selfCheck` counts in `redos_scan`);
+a failing self-check is a bug report you can paste into an issue.
 
 ## Verify it yourself
 
@@ -61,6 +100,14 @@ node test/smoke.cjs
 The smoke test builds its own fixtures (jsonl / log / git repo / sqlite db / local HTTP
 server) under `os.tmpdir()` and runs all 16 tools, asserting exit 0 and non-empty output.
 Nothing outside that temp dir is touched.
+
+## Feedback / support
+
+- Bugs and false positives: <https://github.com/zxixi1270-cmd/zerodep-audit-kit/issues>
+  — please attach the command line, the tool's JSON output, and the file(s) it pointed at.
+- If this saved you an afternoon: Bitcoin `bc1qljsllf8vqrm24xwwjr9yz5jfklvletpjkc8309`
+  (on-chain only, no account needed; verify the balance yourself at
+  `https://mempool.space/api/address/bc1qljsllf8vqrm24xwwjr9yz5jfklvletpjkc8309`).
 
 ## License
 
