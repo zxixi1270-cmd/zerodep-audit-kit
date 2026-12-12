@@ -43,7 +43,13 @@ const path = require('node:path');
 
 const SCHEMA = 'dep-cycle/1.0';
 const DEF_EXTS = ['.js', '.cjs', '.mjs', '.jsx', '.ts', '.tsx', '.mts', '.cts'];
-const DEF_SKIP = ['node_modules', '.git', 'dist', 'build', 'coverage', '.next', '.cache', 'vendor'];
+// ★ v1.2：跳过表拆成硬/软两级。硬跳过（依赖与 VCS）任何情况都不进；
+// 软跳过（dist/build/vendor）默认跳过，但首轮 0 文件时允许回退重扫——
+// 实测 minimatch@9.0.5 / glob@10.3.10 / lru-cache@10.2.0 的发布包把唯一源码
+// 全放在 dist/{commonjs,esm}，一律返回 filesScanned=0 的假空报告（healthy:true）。
+const HARD_SKIP = ['node_modules', '.git', 'coverage', '.next', '.cache'];
+const SOFT_SKIP = ['dist', 'build', 'vendor'];
+const DEF_SKIP = HARD_SKIP.concat(SOFT_SKIP);
 const DEF_DEPTH = 6;
 const DEF_MAX_FILES = 3000;
 const DEF_MAX_BYTES = 1024 * 1024;
@@ -360,7 +366,9 @@ function extractSpecs(src, opts) {
 function walkDir(root, opts) {
   const o = opts || {};
   const exts = o.exts && o.exts.length ? o.exts : DEF_EXTS;
-  const skip = o.skip || DEF_SKIP;
+  // allowSoft=true 时只按 HARD_SKIP 剪枝（放行 dist/build/vendor），
+  // 供「dist-only 发布包首轮零文件」的回退扫描使用。
+  const skip = o.allowSoft ? HARD_SKIP : (o.skip || DEF_SKIP);
   const maxFiles = o.maxFiles || DEF_MAX_FILES;
   const maxDepth = o.depth || DEF_DEPTH;
   const files = [];
@@ -575,12 +583,26 @@ function audit(root, opts) {
   }
   if (!st.isDirectory()) return { errOp: 'not_a_directory', root: root };
 
-  const walk = walkDir(root, {
+  // ★ v11 修复：dist-only 发布包（minimatch@9 / lru-cache@10 / glob@10 把全部 .js
+  //   放在 dist/ 下）会被 DEF_SKIP 整目录剪掉 → filesScanned=0 的假空报告。
+  //   首轮零文件且用户未显式指定 skipDirs 时，用 HARD_SKIP 重扫一遍并置 softDirFallback。
+  let walk = walkDir(root, {
     exts: exts,
     skip: o.skip,
     maxFiles: o.maxFiles,
     depth: o.depth
   });
+  let softFallback = false;
+  if (!walk.files.length && !o.skipExplicit) {
+    walk = walkDir(root, {
+      exts: exts,
+      skip: DEF_SKIP,
+      allowSoft: true,
+      maxFiles: o.maxFiles,
+      depth: o.depth
+    });
+    softFallback = walk.files.length > 0;
+  }
   const files = walk.files;
   const readFail = [];
   const tooBig = [];
@@ -753,6 +775,7 @@ function audit(root, opts) {
       + '（bytesRatio=' + bytesRatio + '，建议提高 maxBytes 复跑）');
   }
   if (unresolved.length) notes.push('unresolved_relative:' + unresolved.length + ' 条相对路径未落地');
+  if (softFallback) notes.push('soft_dir_fallback: 首轮零文件（dist/build/vendor 被剪枝），已按 HARD_SKIP 重扫命中 ' + n + ' 个文件');
   if (walk.skipped.length) notes.push('walk_skipped:' + walk.skipped.length);
   if (walk.errs.length) notes.push('walk_errs:' + walk.errs.length);
   notes.push('regex_literal_not_tracked: 正则字面量里的 / 可能被误判为注释起点（已知限制）');
@@ -767,6 +790,7 @@ function audit(root, opts) {
     exts: exts,
     depth: o.depth || DEF_DEPTH,
     filesScanned: n,
+    softDirFallback: softFallback,
     bytesScanned: bytes,
     edgesInternal: edgesInternal,
     edgesExternal: edgesExternal,
@@ -1103,6 +1127,7 @@ function main() {
       rootSource: rootSource
     };
     if (!opts.exts.length) opts.exts = DEF_EXTS;
+    opts.skipExplicit = opts.skip.length > 0;
     if (!opts.skip.length) opts.skip = DEF_SKIP;
 
     const r = audit(target, opts);
