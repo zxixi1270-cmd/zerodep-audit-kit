@@ -36,8 +36,10 @@ Or from a tarball built in this repo (`npm pack`):
 npm pack && npm i -g ./zerodep-audit-kit-0.1.1.tgz
 ```
 
-Verified on Node 24: a clean global install from GitHub produces 16 executables and
-every one of them runs with an empty `{}` argument (16/16 exit 0).
+Verified on Node 24: a clean global install from GitHub produces 16 executables.
+`node test/smoke.cjs` builds its own fixtures (jsonl/log/git/sqlite/local HTTP) and
+reports 16/16 passing. Called with an empty `{}`, 12 tools exit 0 and 4 fail closed with
+a structured "no input" diagnostic (exit 1 or 3) - that is intended behaviour, not a crash.
 
 ## Examples
 
