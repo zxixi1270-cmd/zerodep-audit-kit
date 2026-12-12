@@ -171,10 +171,29 @@ So `UNUSED` means *"no static evidence of use"*, **not** "safe to delete". Treat
 shortlist to review, and never apply it as an automated codemod.
 
 Measured on `Netcracker/qubership-apihub` (27 manifests, 322 declared deps, 10,267 text
-files): 352 USED, 137 USED_TOOLCHAIN, 96 CONFIG_ONLY, 123 CROSS_PACKAGE_ONLY, 155 UNUSED —
-and the 27 structurally interesting ones were *parent-declares / child-imports* edges
-(`ui → msw`, `ui → comlink`, `apispec-view → json-schema`), which is a bug class you can
-verify by hand in a minute.
+files): 352 USED, 137 USED_TOOLCHAIN, 96 CONFIG_ONLY, 123 CROSS_PACKAGE_ONLY, 155 UNUSED.
+
+### How much of this you should trust (measured, not claimed)
+
+The `moveTo` list — *parent declares, child imports, child never declares* — is the most
+useful output, and also the one we over-claimed first. Re-checking all 27 edges by hand with
+**exact specifiers only** (`spec === dep` or `spec.startsWith(dep + '/')`, plus
+`getAbsolutePath('pkg')` arguments, `tsconfig` `types`, `/// <reference types>`) gives:
+
+| Verdict | Count | Share |
+|---|---|---|
+| CONFIRMED — a real parent-only declaration | **9** | 33% |
+| No direct reference found, and no known blind spot explains it | **11** | 41% |
+| Unexplained by a *known* blind spot (`@types/*` bare lookup, `ts-loader`/`raw-loader`/`ts-jest`) | 7 | 26% |
+
+So treat `moveTo` as **a 33%-precision shortlist that needs one grep per row**, not as a
+ready-made patch. The failure mode is substring matching: `react-table` matched
+`@tanstack/react-table` (a package the child declares itself), and `nx` matched the text of a
+`scripts` entry in a `package.json`. Both were confirmed false positives, and one of them had
+already been published in a comment before it was caught — the reason this section exists.
+
+Reproduce: `node qapihub-moveto-verify.cjs '{"root":"<clone>"}'` (in `playground/`, prints
+`CONFIRMED=9/27 ... FP=66.7%` and writes every row with its evidence file:line).
 
 ## Finding it on npm (measured 2026-12-13)
 
