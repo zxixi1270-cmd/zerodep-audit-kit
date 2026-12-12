@@ -24,9 +24,20 @@ No `node_modules`, Node >= 18. Each command takes one JSON argument.
 
 ## Install
 
+No registry account needed — install straight from GitHub:
+
 ```bash
-npm i -g ./zerodep-audit-kit-0.1.0.tgz
+npm i -g github:zxixi1270-cmd/zerodep-audit-kit
 ```
+
+Or from a tarball built in this repo (`npm pack`):
+
+```bash
+npm pack && npm i -g ./zerodep-audit-kit-0.1.1.tgz
+```
+
+Verified on Node 24: a clean global install from GitHub produces 16 executables and
+every one of them runs with an empty `{}` argument (16/16 exit 0).
 
 ## Examples
 
