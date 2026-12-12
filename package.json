@@ -1,6 +1,6 @@
 {
   "name": "zerodep-audit-kit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "16 zero-dependency Node CLI tools for repo/log/data/network forensics",
   "keywords": [
     "cli",
@@ -15,6 +15,14 @@
   ],
   "license": "MIT",
   "author": "zerodep-audit-kit contributors",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zxixi1270-cmd/zerodep-audit-kit.git"
+  },
+  "homepage": "https://github.com/zxixi1270-cmd/zerodep-audit-kit#readme",
+  "bugs": {
+    "url": "https://github.com/zxixi1270-cmd/zerodep-audit-kit/issues"
+  },
   "bin": {
     "url_digest": "tools/my_url_digest.cjs",
     "config_drift": "tools/my_config_drift.cjs",
