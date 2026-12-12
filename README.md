@@ -101,6 +101,40 @@ The smoke test builds its own fixtures (jsonl / log / git repo / sqlite db / loc
 server) under `os.tmpdir()` and runs all 16 tools, asserting exit 0 and non-empty output.
 Nothing outside that temp dir is touched.
 
+## Finding it on npm (measured 2026-12-13)
+
+npm's in-site search score is effectively download-driven: a package published hours ago gets
+`score.final = 0.000` and sorts to the *bottom* of every result set it appears in. Measured
+against `registry.npmjs.org/-/v1/search` (anonymous, fresh, no cache):
+
+| What you type in npm search | Total results | Our rank |
+|---|---|---|
+| `zerodepauditkit` (one word, no hyphens) | 1 | **#1** |
+| `@zerodepauditkit/zerodep-audit-kit` | 69,054 | not in top 250 |
+| `zerodep-audit-kit` | 69,054 | not in top 250 |
+| `zerodep audit kit` | 81,249 | not in top 250 |
+| `keywords:redos` | 62 | #62 (last) |
+| `keywords:forensics` | 150 | #149 |
+| `keywords:tls` | 1,031 | #1,030 |
+
+Two consequences worth knowing before you go looking for alternatives:
+
+1. **Search `zerodepauditkit` as one word**, or install by exact name. Any hyphenated or spaced
+   spelling drowns in the `@zerodep/*` package family, whose members score 87+ and own the token.
+2. The `keywords` in `package.json` put us *into* 62–1,031 result sets, but with score 0 we sit at
+   the end of every one of them. Keyword tagging buys membership, not visibility.
+
+Reproduce the numbers:
+
+```bash
+curl -s 'https://registry.npmjs.org/-/v1/search?text=zerodepauditkit&size=5' \
+  | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(j.total,j.objects.map(o=>o.package.name+" "+o.score.final).join(" | "))})'
+```
+
+Honest gap: the `0.1.0` metadata on the registry has no `repository` / `homepage` / `bugs`
+(`undefined`), so npm's page shows no repo link and no issue tracker. Those fields are in this
+tree and will ship with the next version.
+
 ## Feedback / support
 
 - Bugs and false positives: <https://github.com/zxixi1270-cmd/zerodep-audit-kit/issues>
