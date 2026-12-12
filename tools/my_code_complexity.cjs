@@ -49,7 +49,14 @@ const path = require('node:path');
 
 const SCHEMA = 'code-complexity/10';
 const EXT = new Set(['.js', '.cjs', '.mjs', '.jsx', '.ts', '.tsx']);
-const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', '.next', 'vendor', '__pycache__']);
+// ★ 分级跳过（实测 2026-12-13）：审计第三方 npm 包时，`dist/` 往往就是唯一源码
+//   （minimatch@9.0.5 的 12 个 .js 全在 dist/commonjs 与 dist/esm），一刀切跳过会得出
+//   filesScanned=0 / grade=empty 的假空报告。故分两级：
+//   HARD：任何情况下都不含待审计源码（依赖 / VCS / 缓存）；
+//   SOFT：本地构建产物，但在发布包里可能是唯一源码 —— 首轮扫空时允许二次兜底。
+const HARD_SKIP = new Set(['node_modules', '.git', '.hg', '.svn', '__pycache__', '.cache', '.next', 'coverage']);
+const SOFT_SKIP = new Set(['dist', 'build', 'vendor', 'out', 'lib-dist']);
+const SKIP = new Set([...HARD_SKIP, ...SOFT_SKIP]);
 // ★ v12 修复①：备份/临时文件污染统计。实测 runtime/ 28 个文件中 17 个是 backup-*/tmp-*/._*，
 // @smoke: {"file":"./fixtures/cognition-retrieval.cjs","threshold":10}
 //   贡献 42% 函数与 41% 超标项；且 file 字段被 basename 抹成同名 → 报告指向错误文件。
@@ -262,7 +269,8 @@ function findFunctions(t) {
 }
 
 // ---------- 6. 文件遍历（overSize 真正过滤） ----------
-function walk(root, maxFiles, maxBytes, overSize, stats) {
+function walk(root, maxFiles, maxBytes, overSize, stats, opts) {
+  const allowSoft = !!(opts && opts.allowSoft);
   const files = [];
   const S = stats || { overSizeCount: 0, unreadableDir: 0, statFail: 0 };
   let st = null;
@@ -280,7 +288,7 @@ function walk(root, maxFiles, maxBytes, overSize, stats) {
       let isDir = e.isDirectory();
       let isFile = e.isFile();
       if (!isDir && !isFile) { try { const s2 = fs.statSync(p); isDir = s2.isDirectory(); isFile = s2.isFile(); } catch (e2) { continue; } }
-      if (isDir) { if (!SKIP.has(e.name) && !JUNK_RE.test(e.name)) stack.push(p); continue; }
+      if (isDir) { if (!(allowSoft ? HARD_SKIP : SKIP).has(e.name) && !JUNK_RE.test(e.name)) stack.push(p); continue; }
       if (JUNK_RE.test(e.name)) { S.junkCount = (S.junkCount || 0) + 1; continue; }
       if (!EXT.has(path.extname(e.name))) continue;
       let sz = 0;
@@ -326,7 +334,11 @@ function parseArg(raw) {
 // ---------- 8. 自检 ----------
 function selfCheckOf(out) {
   const T = [];
-  const push = (n, c) => T.push({ name: n, pass: !!c });
+  // ★ v17 修复：push 支持第三参 na —— 判据「不适用」时既不算通过也不算失败。
+  //   实测背景：发布 tarball 不含 _contract.cjs，contractGap().available=false，
+  //   原式 `_cg.available && ...` 恒为 false → contract_keys_* 两项永久假红，
+  //   使 16 个 bin 里有 4 个在真实包上自检必失败（pass=false），用户误判工具坏了。
+  const push = (n, c, na) => T.push({ name: n, pass: !!c, na: !!na });
   push('pass_boolean', typeof out.pass === 'boolean');
   push('ok_true', out.ok === true);
   push('funcs_nonneg', typeof out.funcsTotal === 'number' && out.funcsTotal >= 0);
@@ -345,10 +357,12 @@ function selfCheckOf(out) {
   push('rootSource_set', typeof out.rootSource === 'string' && out.rootSource.length > 0);
   // ★ v16 新增：契约⇄实现一致性（两个方向都断言，任一漂移即红）。
   const _cg = contractGap();
-  push('contract_keys_cover_impl', _cg.available && _cg.missing.length === 0);
-  push('contract_keys_no_phantom', _cg.available && _cg.extra.length === 0);
-  const failures = T.filter((x) => !x.pass).map((x) => x.name);
-  return { total: T.length, passed: T.length - failures.length, failures: failures };
+  push('contract_keys_cover_impl', _cg.available && _cg.missing.length === 0, !_cg.available);
+  push('contract_keys_no_phantom', _cg.available && _cg.extra.length === 0, !_cg.available);
+  // N/A 项（契约文件未随包发布）移出 failures，但保留在 total 里如实暴露覆盖面
+  const failures = T.filter((x) => !x.pass && !x.na).map((x) => x.name);
+  const notApplicable = T.filter((x) => x.na).map((x) => x.name);
+  return { total: T.length, passed: T.length - failures.length - notApplicable.length, failures: failures, notApplicable: notApplicable };
 }
 
 // ---------- 9. 主流程 ----------
@@ -411,7 +425,13 @@ function main() {
   const parseFail = [];
   // ★ v10 修复①：walk 与主循环共用一份计数对象，保证 skipBreakdown 三项之和恒等于 skippedFiles
   const stats = { overSizeCount: 0, unreadableDir: 0, statFail: 0 };
-  const files = walk(root, maxFiles, maxBytes, overSize, stats);
+  let files = walk(root, maxFiles, maxBytes, overSize, stats);
+  // ★ 兜底：首轮 0 文件时允许进入 dist/build 等 SOFT 目录重扫（审计发布包的唯一源码常在这些目录）
+  let softFallback = false;
+  if (files.length === 0) {
+    const f2 = walk(root, maxFiles, maxBytes, overSize, stats, { allowSoft: true });
+    if (f2.length > 0) { files = f2; softFallback = true; }
+  }
 
   const rows = [];
   const over = [];
@@ -495,6 +515,7 @@ function main() {
     threshold: threshold,
     maxBytes: maxBytes,
     filesScanned: files.length,
+    softDirFallback: softFallback,
     filesWithFuncs: rows.length,
     funcsTotal: funcsTotal,
     skippedFiles: skipped + stats.overSizeCount,
