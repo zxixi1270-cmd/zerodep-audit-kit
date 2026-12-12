@@ -1,6 +1,6 @@
 # zerodep-audit-kit
 
-16 zero-dependency Node.js CLI tools for repo / log / data / network forensics.
+17 zero-dependency Node.js CLI tools for repo / log / data / network forensics.
 No `node_modules`, Node >= 18. Each command takes one JSON argument, prints one JSON
 object on the last stdout line.
 
@@ -22,12 +22,13 @@ object on the last stdout line.
 | `log_analyzer` | Diagnose daemon/service run logs: error clustering and attribution |
 | `dead_param` | Statically find argv-parsed keys never used in computation |
 | `sqlite_snapshot` | WAL-safe consistent SQLite snapshot (sqlite3 .backup) + report |
+| `unused_deps` | Unused / missing dependencies per workspace package, config-side aware (0.1.1) |
 
 ## Install
 
 ```bash
 npm i -g @zerodepauditkit/zerodep-audit-kit      # registry (latest = 0.1.0)
-npm i -g github:zxixi1270-cmd/zerodep-audit-kit  # this repo (HEAD)
+npm i -g github:zxixi1270-cmd/zerodep-audit-kit  # this repo (0.1.1)
 ```
 
 Both paths are verified: registry install of `0.1.0` completes in **83 ms**
@@ -41,6 +42,46 @@ on HEAD reports `passed:17 total:17`.
 > (`my_code_complexity.cjs`, `my_dep_cycle.cjs`): `dist` is now a *soft* skip and is
 > re-scanned when the first pass finds zero files, with `softDirFallback: true` in the
 > output so you can see it happened. Numbers below are from the fixed tree.
+
+## 0.1.0 vs 0.1.1, measured side by side
+
+Not a changelog claim — both versions were installed on the same machine at the same
+moment and run against the same unpacked tarballs.
+
+- arm **A** = `npm i -g @zerodepauditkit/zerodep-audit-kit@0.1.0` (16 bins)
+- arm **B** = `npm i -g github:zxixi1270-cmd/zerodep-audit-kit` (0.1.1, 17 bins)
+- Node v24.14.0, 5 packages from `npm pack`, `detail:true`, one spawn per cell
+
+| package | ships | `code_complexity` A → B | `dep_cycle` A → B |
+|---|---|---|---|
+| express@4.21.2 | CJS source | 12 files / **good** → 12 files / good | 12 files → 12 files |
+| minimatch@9.0.5 | `dist/` only | **0 files / empty** → 24 files / watch | **0** → 24 files |
+| semver@7.6.3 | CJS source | 48 files / **poor** → 48 files / poor | 48 files → 48 files |
+| lru-cache@10.2.0 | `dist/` only | **0 files / empty** → 4 files / watch | **0** → 4 files |
+| glob@10.3.10 | `dist/` only | **0 files / empty** → 29 files / watch | **0** → 30 files |
+
+Read it two ways:
+
+1. **3 of the 3 dist-only packages returned an empty report on 0.1.0** (`filesScanned: 0`,
+   `grade: empty`) — the tool silently reported "clean" on 87 KB of real code it never
+   opened. On 0.1.1 they report 24 / 4 / 29 files with `softDirFallback: true`, so the
+   fallback is visible in the output rather than implied.
+2. **The two source-shipping packages are byte-for-byte identical across arms** on every
+   field that matters (files, functions, over-threshold count, avgCC, p95, grade, internal
+   edges, cycles). The fix widens coverage; it does not perturb existing numbers.
+
+Reproduce one cell (each line is independent, ~0.3 s):
+
+```bash
+npm pack minimatch@9.0.5 && tar xzf minimatch-9.0.5.tgz
+mkdir -p /tmp/A /tmp/B
+npm i -g --prefix /tmp/A @zerodepauditkit/zerodep-audit-kit@0.1.0
+npm i -g --prefix /tmp/B github:zxixi1270-cmd/zerodep-audit-kit
+node /tmp/A/lib/node_modules/@zerodepauditkit/zerodep-audit-kit/tools/my_code_complexity.cjs \
+  '{"root":"'"$PWD"'/package","detail":true}' | tail -1 | grep -o '"filesScanned":[0-9]*'
+node /tmp/B/lib/node_modules/@zerodepauditkit/zerodep-audit-kit/tools/my_code_complexity.cjs \
+  '{"root":"'"$PWD"'/package","detail":true}' | tail -1 | grep -o '"filesScanned":[0-9]*'
+```
 
 ## Measured on real published packages
 
