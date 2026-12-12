@@ -52,6 +52,16 @@ mk('repo/e.js', "const arg = JSON.parse(process.argv[2] || '{}');\nconst {decoyU
 mk('repo/.env', 'API_KEY=aaa\nDB_URL=postgres://x\n');
 mk('repo/.env.example', 'API_KEY=bbb\nDB_URL=postgres://x\n');
 
+// 未使用依赖审计的最小真实仓库：leftpad 零引用，rimraf 只出现在 scripts 里（工具链通道）
+const pkgRepo = path.join(TMP, 'pkgrepo');
+mk('pkgrepo/package.json', JSON.stringify({
+  name: 'fixture-pkg', version: '1.0.0',
+  scripts: { clean: 'rimraf dist' },
+  dependencies: { leftpad: '^1.0.0' },
+  devDependencies: { rimraf: '^3.0.2' },
+}, null, 2) + '\n');
+mk('pkgrepo/index.js', 'module.exports = 1;\n');
+
 const gitBin = (() => {
   const w = cp.spawnSync('which', ['git'], { encoding: 'utf8' });
   return w.status === 0 ? 'git' : null;
@@ -110,6 +120,7 @@ const CASES = [
   ['my_log_analyzer', () => ({ file: logFile, sinceHours: 876000 })],
   ['my_dead_param', () => ({ dir: srcDir, top: 5, write: false })],
   ['my_sqlite_snapshot', () => ({ db: sqliteBin ? dbPath : path.join(TMP, 'app.db'), mode: 'report' })],
+  ['my_unused_deps', () => ({ root: pkgRepo })],
 ];
 
 /**
