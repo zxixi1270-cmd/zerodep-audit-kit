@@ -1,0 +1,49 @@
+{
+  "name": "zerodep-audit-kit",
+  "version": "0.1.0",
+  "description": "16 zero-dependency Node CLI tools for repo/log/data/network forensics",
+  "keywords": [
+    "cli",
+    "static-analysis",
+    "devops",
+    "forensics",
+    "jsonl",
+    "redos",
+    "complexity",
+    "tls",
+    "sqlite"
+  ],
+  "license": "MIT",
+  "author": "zerodep-audit-kit contributors",
+  "bin": {
+    "url_digest": "tools/my_url_digest.cjs",
+    "config_drift": "tools/my_config_drift.cjs",
+    "git_repo_audit": "tools/my_git_repo_audit.cjs",
+    "tabular_query": "tools/my_tabular_query.cjs",
+    "tls_cert_audit": "tools/my_tls_cert_audit.cjs",
+    "feed_diff": "tools/my_feed_diff.cjs",
+    "memory_router": "tools/my_memory_router.cjs",
+    "http_probe": "tools/my_http_probe.cjs",
+    "dep_cycle": "tools/my_dep_cycle.cjs",
+    "redos_scan": "tools/my_redos_scan.cjs",
+    "code_complexity": "tools/my_code_complexity.cjs",
+    "jsonl_repair": "tools/my_jsonl_repair.cjs",
+    "mutation_audit": "tools/my_mutation_audit.cjs",
+    "log_analyzer": "tools/my_log_analyzer.cjs",
+    "dead_param": "tools/my_dead_param.cjs",
+    "sqlite_snapshot": "tools/my_sqlite_snapshot.cjs"
+  },
+  "files": [
+    "tools",
+    "test",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node test/smoke.cjs"
+  },
+  "dependencies": {}
+}

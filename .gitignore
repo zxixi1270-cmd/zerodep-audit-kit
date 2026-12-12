@@ -1,0 +1,9 @@
+.env
+.env.*
+*secret*
+*token*
+*key*
+*cred*
+*.db
+*.log
+pkg.bak*
