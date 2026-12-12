@@ -1,28 +1,30 @@
 {
-  "name": "zerodep-audit-kit",
+  "name": "@zerodepauditkit/zerodep-audit-kit",
   "version": "0.1.1",
-  "description": "16 zero-dependency Node CLI tools for repo/log/data/network forensics",
+  "description": "16 zero-dependency Node CLI tools: static analysis, dependency audit and circular dependency detection, ReDoS and complexity scanning, TLS certificate auditing, JSONL/SQLite/log forensics.",
   "keywords": [
     "cli",
     "static-analysis",
     "devops",
     "forensics",
-    "jsonl",
+    "dependency-audit",
+    "circular-dependencies",
+    "code-complexity",
     "redos",
-    "complexity",
+    "dead-parameters",
     "tls",
-    "sqlite"
+    "certificate",
+    "security-audit",
+    "jsonl",
+    "jsonl-repair",
+    "log-analysis",
+    "sqlite",
+    "mutation-testing",
+    "openapi-diff",
+    "zero-dependency"
   ],
   "license": "MIT",
   "author": "zerodep-audit-kit contributors",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/zxixi1270-cmd/zerodep-audit-kit.git"
-  },
-  "homepage": "https://github.com/zxixi1270-cmd/zerodep-audit-kit#readme",
-  "bugs": {
-    "url": "https://github.com/zxixi1270-cmd/zerodep-audit-kit/issues"
-  },
   "bin": {
     "url_digest": "tools/my_url_digest.cjs",
     "config_drift": "tools/my_config_drift.cjs",
@@ -39,7 +41,8 @@
     "mutation_audit": "tools/my_mutation_audit.cjs",
     "log_analyzer": "tools/my_log_analyzer.cjs",
     "dead_param": "tools/my_dead_param.cjs",
-    "sqlite_snapshot": "tools/my_sqlite_snapshot.cjs"
+    "sqlite_snapshot": "tools/my_sqlite_snapshot.cjs",
+    "unused_deps": "tools/my_unused_deps.cjs"
   },
   "files": [
     "tools",
@@ -53,5 +56,16 @@
   "scripts": {
     "test": "node test/smoke.cjs"
   },
-  "dependencies": {}
+  "dependencies": {},
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zxixi1270-cmd/zerodep-audit-kit.git"
+  },
+  "homepage": "https://github.com/zxixi1270-cmd/zerodep-audit-kit#readme",
+  "bugs": {
+    "url": "https://github.com/zxixi1270-cmd/zerodep-audit-kit/issues"
+  }
 }
