@@ -31,8 +31,9 @@ npm i -g github:zxixi1270-cmd/zerodep-audit-kit  # this repo (HEAD)
 ```
 
 Both paths are verified: registry install of `0.1.0` completes in **83 ms**
-(`added 1 package`), git install of HEAD in **5–6 s**; all 16 `bin` entries land on
-`$PATH` and `node test/smoke.cjs` reports `passed:16 total:16`.
+(`added 1 package`); git install of HEAD takes **5–6 s**. Both land 16 `bin` entries on
+`$PATH` (registry 0.1.0) / **17** (HEAD adds `unused_deps`), and `node test/smoke.cjs`
+on HEAD reports `passed:17 total:17`.
 
 > **Status / known issue.** npm `latest` is `0.1.0`, whose `code_complexity` and
 > `dep_cycle` return **empty reports on dist-only packages** (`filesScanned: 0`)
@@ -98,8 +99,41 @@ node test/smoke.cjs
 ```
 
 The smoke test builds its own fixtures (jsonl / log / git repo / sqlite db / local HTTP
-server) under `os.tmpdir()` and runs all 16 tools, asserting exit 0 and non-empty output.
+server / fixture package) under `os.tmpdir()` and runs all 17 tools, asserting exit 0 and
+non-empty output.
 Nothing outside that temp dir is touched.
+
+## Unused / missing dependencies (`unused_deps`, 0.1.1)
+
+```bash
+unused_deps '{"root":".","out":"unused.json"}'
+```
+
+Walks every `package.json` under `root`, parses import/require specifiers per package
+directory (not per repo — a repo-wide grep misses this), then re-checks each candidate
+against **configuration-side call sites**: `scripts`, `tsconfig.json` `compilerOptions.types`,
+and eslint/babel/jest/mocha/storybook/postcss config files, with name normalisation
+(`@types/jest` ← `jest`, `eslint-plugin-x` ← `x`, `babel-plugin/preset`). Every verdict
+carries one of `USED / USED_TOOLCHAIN / CONFIG_ONLY / CROSS_PACKAGE_ONLY / UNUSED`.
+
+**What it will still get wrong, stated up front** (the report also carries these as
+`caveats`):
+
+- `@types/*` resolved by TypeScript's bare-import lookup never appears in an `import` statement
+- toolchain plugins invoked only by short name from a config file in a *dot-directory*
+  (e.g. `.storybook/`) or from a script outside `scripts`
+- packages referenced only as `pnpm-workspace.yaml` catalog entries (a version declaration
+  is not usage evidence)
+- `require(someVariable)` / template-literal specifiers are invisible to static scanning
+
+So `UNUSED` means *"no static evidence of use"*, **not** "safe to delete". Treat it as a
+shortlist to review, and never apply it as an automated codemod.
+
+Measured on `Netcracker/qubership-apihub` (27 manifests, 322 declared deps, 10,267 text
+files): 352 USED, 137 USED_TOOLCHAIN, 96 CONFIG_ONLY, 123 CROSS_PACKAGE_ONLY, 155 UNUSED —
+and the 27 structurally interesting ones were *parent-declares / child-imports* edges
+(`ui → msw`, `ui → comlink`, `apispec-view → json-schema`), which is a bug class you can
+verify by hand in a minute.
 
 ## Finding it on npm (measured 2026-12-13)
 
@@ -134,6 +168,28 @@ curl -s 'https://registry.npmjs.org/-/v1/search?text=zerodepauditkit&size=5' \
 Honest gap: the `0.1.0` metadata on the registry has no `repository` / `homepage` / `bugs`
 (`undefined`), so npm's page shows no repo link and no issue tracker. Those fields are in this
 tree and will ship with the next version.
+
+## Used on a real repository
+
+Not a demo. On 2026-12-12 this kit was used to audit `spences10/svarness`
+(depth-1 clone, 43 `package.json`, 1230 `ts/tsx/js/svelte` files) and the result was
+posted as <https://github.com/spences10/svarness/issues/470#issuecomment-7657798124>.
+
+Method that matters: resolve imports **per workspace package**, not repo-wide. Grepping
+the whole monorepo counted 7 hits for `@svarness/directives`, but 6 of them were string
+literals inside `tools/checks/*.ts` — the real import count for that package is 0.
+
+| edge | files scanned | hits | verdict |
+|---|---|---|---|
+| `apps/terminal:63` `@svarness/directives` (devDep) | 148 | 0 | remove |
+| `apps/terminal:68` `@svarness/markdown` (devDep) | 148 | 5 (3 test values + 2 `import type`) | keep — types resolve through it |
+| `apps/web:17` `@svarness/directives` | 119 | 0 | remove |
+| `apps/web:18` `@svarness/markdown` | 119 | 3 (1 test value + 2 `import type`) | move to devDependencies |
+| `packages/app:16` `@svarness/markdown` | 151 | 0 | remove |
+
+Zero counts were checked against a positive control: the same scanner finds
+`packages/model/src/prompt.ts:2-3` and `packages/ui/src/tree-list.svelte:2`, so a `0`
+means "not imported", not "scanner blind".
 
 ## Feedback / support
 
